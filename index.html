@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>State Fact Sheet Portal | U.S. Department of State</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Public Sans"', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            blue: '#112E51',
+                            red: '#D22630',
+                            gold: '#FFC72C'
+                        },
+                        trueblack: '#030712'
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson-client@3"></script>
+
+    <style>
+        .dark, .dark body, .dark #view-home, .dark #view-state, .dark #view-directory {
+            background-color: #030712 !important;
+            color: #f3f4f6;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+        }
+        .dark .glass-card {
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border-color: #1e293b;
+        }
+
+        .state-path {
+            transition: fill 0.3s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.2s ease, transform 0.2s ease, filter 0.2s ease;
+            transform-origin: center;
+            cursor: pointer;
+        }
+        .state-path:hover, .state-path:focus-visible {
+            transform: scale(1.01);
+            filter: brightness(1.1) drop-shadow(0px 6px 10px rgba(0,0,0,0.15));
+            z-index: 40;
+            outline: none; /* Focus handled by glow/filter */
+        }
+        .state-selected-glow {
+            filter: drop-shadow(0px 0px 14px #FFC72C) brightness(1.25) !important;
+            stroke: #FFC72C !important;
+            stroke-width: 2px !important;
+        }
+
+        .city-marker {
+            transition: all 0.2s ease;
+            cursor: pointer;
+            outline: none;
+        }
+        .city-marker:hover, .city-marker:focus-visible {
+            r: 6;
+            stroke-width: 2px;
+            filter: drop-shadow(0px 0px 4px rgba(255,199,44,0.8));
+        }
+
+        .flip-card { perspective: 1000px; }
+        .flip-card-inner {
+            transition: transform 0.5s ease;
+            transform-style: preserve-3d;
+        }
+        .flip-card:hover .flip-card-inner, .flip-card:focus-within .flip-card-inner { 
+            transform: rotateY(180deg); 
+        }
+        .flip-card-front, .flip-card-back {
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+        }
+        .flip-card-back { transform: rotateY(180deg); }
+
+        @keyframes subtleFloat {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-8px) rotate(3deg); }
+        }
+        .floating-icon-unit { animation: subtleFloat 5s ease-in-out infinite; }
+
+        @keyframes globeRotation {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .globe-spin-element { animation: globeRotation 40s linear infinite; }
+
+        .typewriter-cursor::after {
+            content: '|';
+            animation: blink 1s step-start infinite;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
+        .circle-gauge-bar { transition: stroke-dashoffset 0.6s ease-in-out; }
+
+        /* Universal Focus Styles for Accessibility */
+        *:focus-visible {
+            outline: 3px solid #112E51;
+            outline-offset: 3px;
+            border-radius: 2px;
+        }
+        .dark *:focus-visible {
+            outline-color: #FFC72C;
+        }
+
+        /* Respect User Preferences for Reduced Motion */
+        @media (prefers-reduced-motion: reduce) {
+            *, ::before, ::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
+            .state-path:hover, .city-marker:hover { transform: none; }
+        }
+
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white !important; color: black !important; }
+            *:focus-visible { outline: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col transition-colors duration-300 dark:bg-gray-950 dark:text-gray-100">
+
+    <audio aria-hidden="true" id="snd-hover" src="https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav" preload="auto"></audio>
+    <audio aria-hidden="true" id="snd-click" src="https://assets.mixkit.co/active_storage/sfx/2571/2571-84.wav" preload="auto"></audio>
+    <audio aria-hidden="true" id="snd-success" src="https://assets.mixkit.co/active_storage/sfx/1435/1435-84.wav" preload="auto"></audio>
+
+    <section id="view-landing" class="fixed inset-0 bg-slate-950 z-[9000] flex flex-col items-center justify-center overflow-hidden text-center p-6 transition-all duration-700" aria-labelledby="landing-title">
+        <div class="absolute inset-0 opacity-10 pointer-events-none" aria-hidden="true">
+            <div class="absolute top-1/4 left-1/4 w-96 h-96 bg-brand-blue rounded-full filter blur-3xl animate-pulse"></div>
+            <div class="absolute bottom-1/4 right-1/4 w-96 h-96 bg-brand-red rounded-full filter blur-3xl animate-pulse"></div>
+        </div>
+        
+        <div class="relative z-10 space-y-8 max-w-2xl flex flex-col items-center">
+            <div class="w-48 h-48 border-2 border-dashed border-slate-700 dark:border-slate-800 rounded-full flex items-center justify-center globe-spin-element relative mb-4" aria-hidden="true">
+                <i data-lucide="globe" class="w-28 h-28 text-slate-500/40 absolute" aria-hidden="true"></i>
+                <div class="w-40 h-40 border border-dotted border-brand-gold/30 rounded-full"></div>
+            </div>
+            
+            <div class="space-y-3">
+                <span class="text-sm font-black tracking-widest text-brand-gold uppercase bg-brand-blue/80 px-4 py-1.5 rounded-full border border-slate-700">Executive Data Dashboard</span>
+                <h1 id="landing-title" class="text-5xl sm:text-6xl font-black text-white tracking-tight uppercase">State Fact Sheet Portal</h1>
+                <p class="text-slate-300 text-base sm:text-lg max-w-md mx-auto font-light leading-relaxed">
+                    U.S. Department of State Global Exchange Data and Program Insights
+                </p>
+            </div>
+
+            <div class="bg-black/40 border border-slate-800 rounded p-4 w-80 font-mono text-left text-xs text-emerald-400 space-y-1" aria-live="polite">
+                <div>&gt; <span id="welcome-sequence-text">Initializing parameters...</span></div>
+            </div>
+
+            <button onclick="transitionFromLandingToDashboard()" class="px-8 py-4 bg-gradient-to-r from-brand-blue to-blue-900 hover:from-brand-red hover:to-red-700 text-white font-bold text-sm uppercase tracking-widest rounded-lg shadow-2xl border border-slate-700/50 transition-all duration-300 transform hover:scale-105 min-h-[44px]">
+                Enter Fact Sheet Portal <span aria-hidden="true">➔</span>
+            </button>
+        </div>
+    </section>
+
+    <header class="bg-brand-blue dark:bg-gray-950 text-white border-b-4 border-brand-red sticky top-0 z-50 shadow-md transition-colors duration-300 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+            <div class="flex items-center space-x-4 cursor-pointer select-none" onclick="navigateTo('home')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ') navigateTo('home');" aria-label="Navigate to Home">
+                <div class="bg-white p-1 rounded-full border-2 border-slate-300 flex items-center justify-center shadow-inner h-12 w-12 overflow-hidden">
+                    <img src="https://i.postimg.cc/ZYvhN7z1/US-Department-of-State.jpg" alt="U.S. Department of State Logo" class="w-full h-full object-contain">
+                </div>
+                <div>
+                    <span class="text-lg font-bold tracking-tight uppercase flex items-center gap-2">
+                        State Fact Sheet Portal
+                    </span>
+                    <p class="text-xs text-slate-300 uppercase tracking-widest font-semibold">U.S. Department of State Global Exchange Data</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center space-x-3">
+                <div class="relative w-40 sm:w-60 z-50">
+                    <label for="stateSearchInput" class="sr-only">Search states, programs, cities</label>
+                    <div class="relative flex items-center">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" aria-hidden="true"></i>
+                        <input 
+                            type="text" 
+                            id="stateSearchInput" 
+                            placeholder="Search states, programs, cities..." 
+                            autocomplete="off"
+                            class="w-full text-sm pl-9 pr-4 py-2.5 bg-[#0A1D37] dark:bg-slate-900 text-white border border-slate-700 rounded focus:outline-none focus:border-brand-red transition-colors placeholder-slate-400 shadow-inner min-h-[44px]"
+                            oninput="handleSearchInput(this.value)"
+                            onfocus="handleSearchInput(this.value)"
+                            onblur="hideSearchSuggestions()"
+                        >
+                    </div>
+                    <div id="searchSuggestionsPanel" class="hidden absolute left-0 right-0 mt-1.5 max-h-60 overflow-y-auto bg-white dark:bg-gray-900 border border-slate-200 dark:border-slate-800 rounded shadow-xl text-sm text-slate-700 dark:text-slate-300" role="listbox"></div>
+                </div>
+
+                <nav aria-label="Main Navigation" class="hidden lg:flex items-center space-x-1 bg-[#0A1D37] dark:bg-slate-900 p-1 rounded border border-slate-700/50 text-sm font-medium uppercase tracking-wider">
+                    <button onclick="navigateTo('home')" id="nav-home" class="px-4 py-2 rounded transition bg-brand-blue text-white font-bold shadow-sm min-h-[44px]">National Overview</button>
+                    <button onclick="showDirectoryView()" id="nav-dir" class="px-4 py-2 rounded transition text-slate-300 hover:text-white hover:bg-slate-800/40 min-h-[44px]">Data Index</button>
+                </nav>
+
+                <button onclick="toggleThemeMode()" class="p-2.5 rounded border border-slate-700 bg-[#0A1D37] hover:bg-slate-800 text-amber-400 transition min-w-[44px] min-h-[44px] flex items-center justify-center" aria-label="Toggle High Contrast Light/Dark Mode" title="Toggle Contrast Light/Dark">
+                    <i data-lucide="sun-moon" class="w-5 h-5" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <div class="bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 transition-colors duration-300 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+            <div class="flex flex-wrap items-center justify-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300" role="group" aria-label="Filter Map by Analytical Track">
+                <span class="text-xs text-slate-600 dark:text-slate-400 font-bold mr-1 flex items-center gap-1"><i data-lucide="filter" class="w-4 h-4" aria-hidden="true"></i> Core Analytical Tracks:</span>
+                <button onclick="filterMapByTheme('ALL')" class="theme-filter-btn px-3 py-2 rounded bg-brand-blue text-white shadow-sm min-h-[44px]">All Focuses</button>
+                <button onclick="filterMapByTheme('Research')" class="theme-filter-btn px-3 py-2 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 min-h-[44px] text-slate-800 dark:text-slate-200"><span aria-hidden="true">🔬</span> Research</button>
+                <button onclick="filterMapByTheme('Education')" class="theme-filter-btn px-3 py-2 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 min-h-[44px] text-slate-800 dark:text-slate-200"><span aria-hidden="true">🎓</span> Education</button>
+                <button onclick="filterMapByTheme('Cultural Exchange')" class="theme-filter-btn px-3 py-2 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 min-h-[44px] text-slate-800 dark:text-slate-200"><span aria-hidden="true">🌍</span> Cultural Exchange</button>
+                <button onclick="filterMapByTheme('Community Service')" class="theme-filter-btn px-3 py-2 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 min-h-[44px] text-slate-800 dark:text-slate-200"><span aria-hidden="true">🤝</span> Community Service</button>
+                <button onclick="filterMapByTheme('Professional Development')" class="theme-filter-btn px-3 py-2 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 min-h-[44px] text-slate-800 dark:text-slate-200"><span aria-hidden="true">💼</span> Professional Dev.</button>
+            </div>
+            
+            <div id="track-description-panel" aria-live="polite" class="hidden mt-3 p-4 bg-white dark:bg-slate-800 rounded border border-slate-300 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 shadow-sm leading-relaxed max-w-4xl mx-auto text-center border-l-4 border-l-brand-blue">
+                </div>
+        </div>
+    </div>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 relative">
+        
+        <div class="mb-6 p-4 glass-card border border-slate-300 dark:border-slate-800 rounded-lg shadow-sm flex items-start gap-3 transition-colors duration-300 no-print" aria-live="polite">
+            <div class="mt-0.5 text-brand-red"><i data-lucide="quote" class="w-5 h-5" aria-hidden="true"></i></div>
+            <div class="text-sm font-medium text-slate-800 dark:text-slate-200 italic">
+                <span class="text-slate-600 dark:text-slate-400 font-bold not-italic uppercase tracking-widest mr-1 text-xs">Today's Global Fact:</span>
+                <span id="typewriter-quote-target" class="typewriter-cursor"></span>
+            </div>
+        </div>
+
+        <section id="view-home" class="space-y-6 block" aria-labelledby="home-heading">
+            <h2 id="home-heading" class="sr-only">National Overview Dashboard</h2>
+            
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-4" id="global-system-dashboard-counters-row">
+                <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-4 rounded-xl shadow-sm text-center">
+                    <h3 class="text-xs uppercase font-black tracking-widest text-slate-600 dark:text-slate-400">Total Participants</h3>
+                    <p class="text-2xl font-black text-brand-blue dark:text-blue-400" id="gl-counter-participants">2,410</p>
+                </div>
+                <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-4 rounded-xl shadow-sm text-center">
+                    <h3 class="text-xs uppercase font-black tracking-widest text-slate-600 dark:text-slate-400">Track Frameworks</h3>
+                    <p class="text-2xl font-black text-brand-red" id="gl-counter-programs">64</p>
+                </div>
+                <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-4 rounded-xl shadow-sm text-center">
+                    <h3 class="text-xs uppercase font-black tracking-widest text-slate-600 dark:text-slate-400">Active Municipalities</h3>
+                    <p class="text-2xl font-black text-amber-700 dark:text-brand-gold" id="gl-counter-cities">112</p>
+                </div>
+                <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-4 rounded-xl shadow-sm text-center">
+                    <h3 class="text-xs uppercase font-black tracking-widest text-slate-600 dark:text-slate-400">Partner Nations</h3>
+                    <p class="text-2xl font-black text-emerald-700 dark:text-emerald-500" id="gl-counter-countries">42</p>
+                </div>
+                <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-4 rounded-xl shadow-sm text-center col-span-2 lg:col-span-1">
+                    <h3 class="text-xs uppercase font-black tracking-widest text-slate-600 dark:text-slate-400">Total Territories</h3>
+                    <p class="text-2xl font-black text-slate-800 dark:text-slate-200">56</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="fun-facts-container"></div>
+
+            <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded p-6 shadow-sm transition-colors duration-300 relative">
+                <div class="mb-4 flex flex-col sm:flex-row justify-between sm:items-center border-b border-slate-200 dark:border-slate-800 pb-4 gap-4">
+                    <div>
+                        <h3 class="text-base font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                            <i data-lucide="map" class="text-brand-red" aria-hidden="true"></i> Global Exchange Network Map
+                        </h3>
+                        <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">Select a state or interactive city marker to view detailed local program analytics.</p>
+                    </div>
+                </div>
+
+                <div class="w-full flex justify-center bg-[#F8FAFC] dark:bg-slate-950/40 rounded border border-slate-200 dark:border-slate-900 p-4 shadow-inner overflow-hidden relative min-h-[520px]" id="d3-map-wrapper" aria-label="Interactive Map of the United States">
+                    <div id="map-popover" class="hidden absolute bg-slate-950/95 border border-slate-800 text-white p-4 rounded shadow-2xl z-30 pointer-events-none transition-opacity duration-150 text-sm min-w-[220px] space-y-2" aria-hidden="true"></div>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-6 rounded shadow-sm">
+                <h3 class="text-base font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 mb-4 flex items-center gap-2">
+                    <i data-lucide="bar-chart-3" class="text-amber-700 dark:text-brand-gold" aria-hidden="true"></i> Dynamic State Performance Track Rankings
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm" id="state-rankings-injection-grid"></div>
+            </div>
+        </section>
+
+        <section id="view-state" class="hidden space-y-12 pb-24" aria-labelledby="state-title-header">
+            
+            <div class="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 px-6 py-4 rounded shadow-sm transition-colors duration-300 no-print">
+                <nav aria-label="Breadcrumb" class="flex items-center space-x-2 text-sm uppercase tracking-wider font-semibold">
+                    <button onclick="navigateTo('home')" class="text-brand-blue dark:text-blue-400 hover:underline flex items-center gap-1.5 font-bold min-h-[44px]">
+                        <i data-lucide="arrow-left" class="w-4 h-4" aria-hidden="true"></i> Return to National Map
+                    </button>
+                    <span class="text-slate-400 dark:text-slate-600" aria-hidden="true">/</span>
+                    <span id="state-breadcrumb-label" class="text-slate-600 dark:text-slate-300 font-medium" aria-current="page">State Fact Sheet Profile</span>
+                </nav>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="window.print()" class="px-4 py-2 bg-brand-blue hover:bg-blue-900 text-white rounded text-sm font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition min-h-[44px]">
+                        <i data-lucide="printer" class="w-4 h-4" aria-hidden="true"></i> Print Report
+                    </button>
+                    <button onclick="exportToPDF()" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-sm font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition min-h-[44px]">
+                        <i data-lucide="download" class="w-4 h-4" aria-hidden="true"></i> Download PDF
+                    </button>
+                    <button onclick="toggleCompareMode()" class="px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white rounded text-sm font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm transition min-h-[44px]">
+                        <i data-lucide="split-square-horizontal" class="w-4 h-4" aria-hidden="true"></i> Compare States
+                    </button>
+                </div>
+            </div>
+
+            <div id="state-hero-gradient-box" class="rounded-2xl border border-slate-300 dark:border-slate-800 overflow-hidden text-white shadow-xl relative transition-all duration-700">
+                <div class="absolute inset-0 bg-black/40 mix-blend-multiply z-0" aria-hidden="true"></div>
+                <div id="state-floating-icons-overlay" class="absolute inset-0 z-10 pointer-events-none overflow-hidden text-white/20 text-5xl" aria-hidden="true"></div>
+                
+                <div class="p-8 sm:p-12 relative z-20 space-y-4">
+                    <div id="state-badges-injection-row" class="flex flex-wrap gap-2"></div>
+                    <h1 class="text-5xl sm:text-7xl font-black tracking-tight uppercase" id="state-title-header">Jurisdiction</h1>
+                    <p class="max-w-3xl text-base sm:text-lg text-white/95 leading-relaxed font-medium pl-4 border-l-4 border-white/60" id="state-narrative-summary"></p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 no-print">
+                <div class="bg-gradient-to-br from-slate-900 to-slate-950 text-white p-6 rounded-xl border border-slate-800 flex flex-col justify-between shadow-lg relative overflow-hidden lg:col-span-2">
+                    <div class="absolute right-4 bottom-2 opacity-10" aria-hidden="true"><i data-lucide="compass" class="w-44 h-44 globe-spin-element"></i></div>
+                    <div class="space-y-3 relative z-10">
+                        <span class="text-xs uppercase font-black tracking-widest text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-md border border-amber-500/30 inline-block">⭐ Key Program Insight</span>
+                        <h2 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2" id="spotlight-program-title">Framework Title</h2>
+                        <p class="text-slate-300 text-sm leading-relaxed" id="spotlight-program-desc">Loading tracking logs parameters values configuration setup strings...</p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4 pt-4 border-t border-slate-800/80 text-sm mt-4">
+                        <div><p class="text-xs uppercase font-bold text-slate-400 tracking-wider">Operational Load</p><p class="text-base font-bold text-slate-100" id="spotlight-program-slots">0 Active Channels</p></div>
+                        <div><p class="text-xs uppercase font-bold text-slate-400 tracking-wider">Community Outreach</p><p class="text-base font-bold text-brand-gold">Tier-1 Priority</p></div>
+                    </div>
+                </div>
+
+                <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-6 rounded-xl shadow-sm flex flex-col items-center justify-center text-center space-y-4">
+                    <div class="relative w-24 h-24 flex items-center justify-center border-4 border-slate-300 dark:border-slate-700 rounded-full" aria-hidden="true">
+                        <i data-lucide="map-pin" class="w-10 h-10 text-brand-red animate-bounce"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">Geographic Footprint</h2>
+                        <p class="text-xs text-slate-600 dark:text-slate-400 max-w-[200px] mt-1" id="geographic-footprint-text">Loading geographic presence metrics for this region.</p>
+                    </div>
+                </div>
+            </div>
+
+            <nav aria-label="State Report Sections" class="sticky top-20 z-40 bg-white/95 dark:bg-gray-950/95 border border-slate-300 dark:border-slate-800 rounded-xl p-3 shadow-md backdrop-blur-md no-print">
+                <div class="max-w-4xl mx-auto flex flex-wrap justify-between items-center text-xs sm:text-sm font-bold uppercase tracking-wider gap-2">
+                    <a href="#story-sec-meet" class="flex items-center gap-1 text-brand-blue dark:text-blue-400 min-h-[44px] px-2 hover:underline focus:underline rounded"><i data-lucide="info" class="w-4 h-4" aria-hidden="true"></i> 1. Executive Summary</a>
+                    <div class="hidden sm:block w-4 h-px bg-slate-300 dark:bg-slate-700" aria-hidden="true"></div>
+                    <a href="#story-sec-numbers" class="flex items-center gap-1 text-slate-600 dark:text-slate-400 hover:text-brand-blue dark:hover:text-blue-400 min-h-[44px] px-2 hover:underline focus:underline rounded"><i data-lucide="binary" class="w-4 h-4" aria-hidden="true"></i> 2. Core Metrics</a>
+                    <div class="hidden sm:block w-4 h-px bg-slate-300 dark:bg-slate-700" aria-hidden="true"></div>
+                    <a href="#story-sec-impact" class="flex items-center gap-1 text-slate-600 dark:text-slate-400 hover:text-brand-blue dark:hover:text-blue-400 min-h-[44px] px-2 hover:underline focus:underline rounded"><i data-lucide="heart-handshake" class="w-4 h-4" aria-hidden="true"></i> 3. Community Impact</a>
+                    <div class="hidden sm:block w-4 h-px bg-slate-300 dark:bg-slate-700" aria-hidden="true"></div>
+                    <a href="#story-sec-stories" class="flex items-center gap-1 text-slate-600 dark:text-slate-400 hover:text-brand-blue dark:hover:text-blue-400 min-h-[44px] px-2 hover:underline focus:underline rounded"><i data-lucide="messages-square" class="w-4 h-4" aria-hidden="true"></i> 4. Participant Stories</a>
+                    <div class="hidden sm:block w-4 h-px bg-slate-300 dark:bg-slate-700" aria-hidden="true"></div>
+                    <button onclick="navigateTo('home')" class="flex items-center gap-1 text-brand-red min-h-[44px] px-2 hover:underline focus:underline rounded"><i data-lucide="map-pin" class="w-4 h-4" aria-hidden="true"></i> 5. Back to Map</button>
+                </div>
+            </nav>
+
+            <div id="story-sec-meet" class="scroll-mt-36 grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-6 rounded-xl shadow-sm space-y-4">
+                    <div class="border-b border-slate-200 dark:border-slate-800 pb-3">
+                        <span class="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 block mb-1">Briefing Section 01</span>
+                        <h2 class="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2"><i data-lucide="book-open" class="text-brand-blue dark:text-blue-400" aria-hidden="true"></i> Executive Summary</h2>
+                    </div>
+                    <p class="text-base text-slate-700 dark:text-slate-300 leading-relaxed font-medium">
+                        This regional tracking report provides visibility into foreign educational exchange initiatives, vocational placements, and local ecosystem integration frameworks monitored under federal evaluation tracks. Programs in this state build critical long-term economic and diplomatic ties.
+                    </p>
+                </div>
+
+                <div class="bg-gradient-to-br from-blue-950 to-slate-950 border border-slate-800 p-6 rounded-xl text-white flex flex-col justify-between shadow-lg">
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs uppercase font-black bg-brand-blue text-blue-200 px-3 py-1 rounded border border-blue-800 flex items-center gap-1">
+                                <i data-lucide="lightbulb" class="w-4 h-4" aria-hidden="true"></i> Key Strategic Findings
+                            </span>
+                        </div>
+                        <h3 class="text-base font-bold uppercase tracking-wide text-slate-100">Impact & Trajectory</h3>
+                        <p id="ai-insight-text-injection-node" class="text-sm text-slate-300 leading-relaxed italic">Computing state metrics parameter telemetry matrix variables...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="story-sec-numbers" class="scroll-mt-36 space-y-6">
+                <div class="border-b border-slate-300 dark:border-slate-800 pb-2">
+                    <span class="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 block mb-1">Briefing Section 02</span>
+                    <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Quantitative Core Distribution Metrics</h2>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="space-y-4">
+                        <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-5 rounded-xl shadow-sm space-y-2">
+                            <div class="flex items-center space-x-4">
+                                <div class="p-3 bg-blue-50 dark:bg-blue-950 text-brand-blue dark:text-blue-400 rounded-lg" aria-hidden="true"><i data-lucide="users" class="w-6 h-6"></i></div>
+                                <div>
+                                    <h3 class="text-xs uppercase font-bold tracking-widest text-slate-600 dark:text-slate-400">Total Placements Load</h3>
+                                    <p class="text-3xl font-black text-slate-900 dark:text-white" id="dash-state-placements">0</p>
+                                </div>
+                            </div>
+                            <div class="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden" role="progressbar" aria-label="Placements Load Visual" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                                <div id="progress-bar-placements" class="bg-brand-blue h-full w-0 transition-all duration-1000 ease-out"></div>
+                            </div>
+                        </div>
+
+                        <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-5 rounded-xl shadow-sm space-y-2">
+                            <div class="flex items-center space-x-4">
+                                <div class="p-3 bg-red-50 dark:bg-red-950 text-brand-red dark:text-red-400 rounded-lg" aria-hidden="true"><i data-lucide="building" class="w-6 h-6"></i></div>
+                                <div>
+                                    <h3 class="text-xs uppercase font-bold tracking-widest text-slate-600 dark:text-slate-400">Municipal Centers Active</h3>
+                                    <p class="text-3xl font-black text-slate-900 dark:text-white" id="dash-state-cities">0</p>
+                                </div>
+                            </div>
+                            <div class="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden" role="progressbar" aria-label="Active Cities Visual" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                                <div id="progress-bar-cities" class="bg-brand-red h-full w-0 transition-all duration-1000 ease-out"></div>
+                            </div>
+                        </div>
+
+                        <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-5 rounded-xl shadow-sm space-y-2">
+                            <div class="flex items-center space-x-4">
+                                <div class="p-3 bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-brand-gold rounded-lg" aria-hidden="true"><i data-lucide="folder" class="w-6 h-6"></i></div>
+                                <div>
+                                    <h3 class="text-xs uppercase font-bold tracking-widest text-slate-600 dark:text-slate-400">Tracked Frameworks Array</h3>
+                                    <p class="text-3xl font-black text-slate-900 dark:text-white" id="dash-state-programs">0</p>
+                                </div>
+                            </div>
+                            <div class="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden" role="progressbar" aria-label="Tracked Frameworks Visual" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                                <div id="progress-bar-programs" class="bg-brand-gold h-full w-0 transition-all duration-1000 ease-out"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-5 rounded-xl shadow-sm lg:col-span-2 flex flex-col justify-between">
+                        <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-4">
+                            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                                <i data-lucide="pie-chart" class="text-blue-600 dark:text-blue-500" aria-hidden="true"></i> Track Categorization Segment Array Chart
+                            </h3>
+                        </div>
+                        <div class="relative flex-1 min-h-[250px] w-full" aria-label="Bar chart showing breakdown of programs" role="img">
+                            <canvas id="stateDistributionChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="story-sec-impact" class="scroll-mt-36 space-y-6">
+                <div class="border-b border-slate-300 dark:border-slate-800 pb-2">
+                    <span class="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 block mb-1">Briefing Section 03</span>
+                    <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Community Engagement & Global Footprint Matrix</h2>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-6 rounded-xl shadow-sm flex flex-col items-center justify-center text-center space-y-4">
+                        <h3 class="text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Local Impact Meter Gauge</h3>
+                        <div class="relative w-40 h-40 flex items-center justify-center" aria-hidden="true">
+                            <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="40" stroke="currentColor" stroke-width="8" class="text-slate-200 dark:text-slate-800" fill="transparent"/>
+                                <circle id="circle-gauge-stroke-node" cx="50" cy="50" r="40" stroke="#112E51" stroke-width="8" class="circle-gauge-bar" fill="transparent" stroke-dasharray="251.2" stroke-dashoffset="251.2"/>
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span class="text-3xl font-black text-slate-900 dark:text-white" id="circle-gauge-text">0%</span>
+                                <span class="text-[10px] uppercase tracking-widest text-slate-600 dark:text-slate-400 font-bold mt-1">Density Index</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flip-card h-56 w-full cursor-pointer no-print" tabindex="0" role="button" aria-label="Interactive Community Impact Summary Card. Press space to flip.">
+                        <div class="flip-card-inner relative w-full h-full text-center rounded-xl shadow-sm">
+                            <div class="flip-card-front absolute inset-0 bg-brand-blue text-white rounded-xl p-6 flex flex-col items-center justify-center space-y-4">
+                                <div class="p-3 bg-white/10 rounded-full text-brand-gold"><i data-lucide="lightbulb" class="w-8 h-8" aria-hidden="true"></i></div>
+                                <h3 class="text-base font-bold uppercase tracking-widest">💡 Community Impact Summary</h3>
+                                <p class="text-sm text-slate-200 tracking-wide font-medium">Hover or focus card layout matrix to trigger algorithmic data extraction fields reveal.</p>
+                            </div>
+                            <div id="flip-card-back-text-node" class="flip-card-back absolute inset-0 bg-brand-gold text-slate-900 rounded-xl p-6 flex flex-col items-center justify-center text-sm leading-relaxed font-semibold">
+                                Compiling parameters matrix strings...
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-5 rounded-xl shadow-sm flex flex-col justify-between">
+                        <div class="border-b border-slate-200 dark:border-slate-800 pb-3 mb-3">
+                            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                                <i data-lucide="globe" class="text-emerald-600 dark:text-emerald-500" aria-hidden="true"></i> Active Municipal Nodes
+                            </h3>
+                        </div>
+                        <div class="flex-1 flex flex-col justify-center space-y-3 py-2" id="world-connections-rows-box"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="story-sec-stories" class="scroll-mt-36 space-y-6">
+                <div class="border-b border-slate-300 dark:border-slate-800 pb-2">
+                    <span class="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 block mb-1">Briefing Section 04</span>
+                    <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Alumni Field Testimonial Registry</h2>
+                </div>
+
+                <div id="standard-carousel-view-wrapper" class="bg-slate-900 text-white rounded-2xl border border-slate-800 p-8 shadow-2xl relative overflow-hidden max-w-xl mx-auto no-print" aria-roledescription="carousel" aria-label="Alumni Testimonials">
+                    <div class="absolute right-4 top-4 text-slate-800/30 pointer-events-none select-none" aria-hidden="true"><i data-lucide="message-square" class="w-24 h-24"></i></div>
+                    
+                    <div class="relative z-10 flex flex-col items-center text-center space-y-6" aria-live="polite">
+                        <div class="bg-white text-slate-900 p-5 pb-7 shadow-2xl transform rotate-1 max-w-xs transition-transform duration-300 hover:rotate-0">
+                            <div class="w-48 h-44 bg-slate-100 flex flex-col items-center justify-center border border-slate-300 relative overflow-hidden rounded-sm">
+                                <span class="text-6xl" id="carousel-flag-placeholder" aria-hidden="true">🇺🇸</span>
+                                <div class="absolute bottom-2 left-0 right-0 text-xs uppercase font-black tracking-widest bg-slate-950 text-white py-1 text-center" id="carousel-program-label">TRACK FOCUS</div>
+                            </div>
+                            <h3 class="text-base font-serif font-bold mt-4 border-b pb-1.5 truncate" id="carousel-author-label">Alumnus Submitter</h3>
+                            <p class="text-xs text-slate-600 tracking-widest uppercase font-mono mt-1.5 font-bold" id="carousel-country-sublabel">Global Hub Axis</p>
+                        </div>
+
+                        <div class="w-full text-center px-4 space-y-5">
+                            <p class="text-base text-slate-100 italic font-medium leading-relaxed max-w-md mx-auto" id="carouselQuoteText">Gathering text parameters values arrays strings...</p>
+                            
+                            <div class="flex items-center justify-center gap-6 pt-2">
+                                <button onclick="advanceCarouselIndex(-1)" aria-label="Previous Testimonial" class="p-3 bg-slate-800 hover:bg-slate-700 rounded-full transition text-slate-300 hover:text-white min-w-[44px] min-h-[44px] flex items-center justify-center"><i data-lucide="chevron-left" class="w-5 h-5" aria-hidden="true"></i></button>
+                                <span class="text-xs font-mono tracking-widest text-slate-400 font-bold" id="carousel-counter-label" aria-live="polite">0 / 0</span>
+                                <button onclick="advanceCarouselIndex(1)" aria-label="Next Testimonial" class="p-3 bg-slate-800 hover:bg-slate-700 rounded-full transition text-slate-300 hover:text-white min-w-[44px] min-h-[44px] flex items-center justify-center"><i data-lucide="chevron-right" class="w-5 h-5" aria-hidden="true"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="view-directory" class="hidden space-y-6" aria-labelledby="directory-heading">
+            <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-6 rounded shadow-sm">
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4 mb-5">
+                    <h2 id="directory-heading" class="text-base font-black text-slate-900 dark:text-white uppercase tracking-wider">Comprehensive State & Territorial Index Ledger Registry</h2>
+                    <span class="text-sm font-mono font-bold bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-slate-700 dark:text-slate-300 rounded border border-slate-200 dark:border-slate-700">Total Entities: 56</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5" id="directoryListGridBox"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <div id="encyclopedia-modal-layer-node" role="dialog" aria-modal="true" aria-labelledby="encyclopedia-modal-header-title" class="fixed inset-0 bg-slate-950/80 z-[9995] hidden items-center justify-center p-4 backdrop-blur-sm animate-fade-in">
+        <div class="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 p-6 rounded-xl shadow-2xl max-w-md w-full space-y-4 text-slate-900 dark:text-slate-100">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
+                <h2 class="font-black text-sm uppercase tracking-widest text-brand-blue dark:text-blue-400" id="encyclopedia-modal-header-title">Encyclopedia Track Block</h2>
+                <button onclick="closeEncyclopediaModal()" class="text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-bold text-sm uppercase min-w-[44px] min-h-[44px]" aria-label="Close Modal">Close ✕</button>
+            </div>
+            <div class="space-y-3 text-sm leading-relaxed font-medium" id="encyclopedia-modal-body-content"></div>
+        </div>
+    </div>
+
+    <script>
+        const masterComprehensiveStateDataMap = {
+            "AL": { name: "Alabama", narrative: "Alabama features strong vocational integration networks, engineering deployment profiles, and local municipal workforce hubs.", rows: [ { city: "Birmingham", program: "Education", count: 24, testimonial: "'Perfect integration with academic resources.' — Amina D., Egypt" }, { city: "Mobile", program: "Cultural Exchange", count: 14, testimonial: "'Gained profound knowledge of logistics chains.' — Lars M., Germany" } ] },
+            "AK": { name: "Alaska", narrative: "Alaska focuses extensively on environmental research fields, arctic science programs, and indigenous structural models.", rows: [ { city: "Anchorage", program: "Research", count: 18, testimonial: "'Crucial cold-climate environment telemetry access.' — Yuki H., Japan" } ] },
+            "AZ": { name: "Arizona", narrative: "Arizona handles cross-border enterprise initiatives, ecological research modules, and industrial aerospace setups.", rows: [ { city: "Phoenix", program: "Professional Development", count: 31, testimonial: "'Incredible project transparency modeling workflows.' — Carlos S., Mexico" } ] },
+            "AR": { name: "Arkansas", narrative: "Arkansas channels regional agriculture metrics, logistics centers, and localized public management infrastructure.", rows: [ { city: "Little Rock", program: "Community Service", count: 16, testimonial: "'Deep localized outreach impact insight matrices.' — Chloe L., France" } ] },
+            "CA": { name: "California", narrative: "California represents a dominant global cluster of enterprise technology innovation, cross-cultural collaboration networks, and Tier-1 academic centers.", rows: [ { city: "San Diego", program: "Research", count: 34, testimonial: "'Seamless collaboration with leading sector experts.' — Dr. Elena R., Germany" }, { city: "Sacramento", program: "Professional Development", count: 18, testimonial: "'Deep insight for deployment inside our local infrastructure.' — Jin-Woo P., South Korea" }, { city: "Los Angeles", program: "Cultural Exchange", count: 85, testimonial: "'Built permanent localized leadership capacities.' — Kenji T., Japan" } ] },
+            "CO": { name: "Colorado", narrative: "Colorado leads in clean-energy research programs, geology modules, and high-altitude research frameworks.", rows: [ { city: "Denver", program: "Research", count: 29, testimonial: "'Pioneering laboratory tracking infrastructures available.' — Mateo G., Chile" } ] },
+            "CT": { name: "Connecticut", narrative: "Connecticut centers around historical academic excellence networks and specialized financial framework metrics.", rows: [ { city: "Hartford", program: "Education", count: 22, testimonial: "'Exceptional structural learning methods standard.' — Sanjay V., India" } ] },
+            "DE": { name: "Delaware", narrative: "Delaware anchors chemical enterprise technologies and corporate operational legal framework analysis protocols.", rows: [ { city: "Wilmington", program: "Professional Development", count: 15, testimonial: "'Unmatched asset alignment insights.' — Oliver K., UK" } ] },
+            "FL": { name: "Florida", narrative: "Florida operates as a critical logistics gateway, characterized by extensive international transport economies.", rows: [ { city: "Miami", program: "Tourism", count: 115, testimonial: "'Elite look at international hospitality management.' — Lukas N., Czech Republic" }, { city: "Gainesville", program: "Education", count: 28, testimonial: "'Accelerated my data modeling research project cycles.' — Fatoumata B., Senegal" } ] },
+            "GA": { name: "Georgia", narrative: "Georgia combines global logistics hubs with rich institutional communication platforms and public health networks.", rows: [ { city: "Atlanta", program: "Professional Development", count: 44, testimonial: "'Exceptional community visibility operations.' — Beatrice A., Ghana" } ] },
+            "HI": { name: "Hawaii", narrative: "Hawaii leads marine biology research arrays, tropical agriculture tracks, and Asia-Pacific cultural platforms.", rows: [ { city: "Honolulu", program: "Research", count: 26, testimonial: "'Unmatched oceanic deployment observation fields.' — Sione T., Fiji" } ] },
+            "ID": { name: "Idaho", narrative: "Idaho scales advanced agricultural technologies, manufacturing metrics, and natural reserve conservation layouts.", rows: [ { city: "Boise", program: "Education", count: 12, testimonial: "'Great operational agility standards.' — Hans R., Austria" } ] },
+            "IL": { name: "Illinois", narrative: "Illinois integrates global transportation exchanges, industrial development lines, and academic policy research.", rows: [ { city: "Chicago", program: "Professional Development", count: 62, testimonial: "'A major marketplace for professional network alignment.' — Sofia B., Italy" } ] },
+            "IN": { name: "Indiana", narrative: "Indiana focuses on automotive engineering innovation networks and manufacturing optimization systems.", rows: [ { city: "Indianapolis", program: "Education", count: 19, testimonial: "'High focus on technological throughput parameters.' — Pavel D., Poland" } ] },
+            "IA": { name: "Iowa", narrative: "Iowa stands as a core anchor for biotech food systems engineering and sustainable crop rotation science tracking.", rows: [ { city: "Des Moines", program: "Research", count: 21, testimonial: "'Advanced agronomy research labs of highest tier.' — Lin Z., China" } ] },
+            "KS": { name: "Kansas", narrative: "Kansas oversees structural aviation manufacturing lines and regional precision agriculture platforms.", rows: [ { city: "Wichita", program: "Professional Development", count: 14, testimonial: "'Direct interface with top tier production.' — Marc L., Belgium" } ] },
+            "KY": { name: "Kentucky", narrative: "Kentucky features specialized automotive assembly networks and extensive rural healthcare deployment tracks.", rows: [ { city: "Louisville", program: "Community Service", count: 17, testimonial: "'Profound impact on civic resource allocation.' — Nina P., Greece" } ] },
+            "LA": { name: "Louisiana", narrative: "Louisiana offers maritime transport training, historical architectural tracking, and delta preservation analysis.", rows: [ { city: "New Orleans", program: "Cultural Exchange", count: 33, testimonial: "'Vibrant engagement platforms with lasting impacts.' — Jean C., Haiti" } ] },
+            "ME": { name: "Maine", narrative: "Maine leads sustainable marine fisheries research tracks and ecological tourism development modeling.", rows: [ { city: "Portland", program: "Tourism", count: 11, testimonial: "'Exemplary coastal ecological tracking paradigms.' — Astrid J., Norway" } ] },
+            "MD": { name: "Maryland", narrative: "Maryland integrates federal bioscience research facilities and extensive public management systems.", rows: [ { city: "Baltimore", program: "Research", count: 48, testimonial: "'Unrivaled clinical research methodology protocols.' — Dr. Aris T., Greece" } ] },
+            "MA": { name: "Massachusetts", narrative: "Massachusetts stands as an international pinnacle for higher education tracks and biomedical innovation structures.", rows: [ { city: "Boston", program: "Education", count: 89, testimonial: "'The epicenter for high-caliber scholastic exploration.' — Mei-Ling W., Taiwan" } ] },
+            "MI": { name: "Michigan", narrative: "Michigan champions advanced industrial automotive frameworks and automated robotics engineering systems.", rows: [ { city: "Detroit", program: "Professional Development", count: 41, testimonial: "'Witnessed firsthand transformation of industrial space.' — Ivan S., Ukraine" } ] },
+            "MN": { name: "Minnesota", narrative: "Minnesota pioneers medical technology deployment arrays and public wellness management infrastructure.", rows: [ { city: "Minneapolis", program: "Research", count: 35, testimonial: "'Pioneering device testing and documentation standard.' — Thomas E., Sweden" } ] },
+            "MS": { name: "Mississippi", narrative: "Mississippi advances river logistics systems, cultural heritage preservation tracks, and basic engineering layouts.", rows: [ { city: "Jackson", program: "Community Service", count: 12, testimonial: "'Deep civic collaboration that builds strong values.' — Kwame B., Kenya" } ] },
+            "MO": { name: "Missouri", narrative: "Missouri anchors central logistics distribution pathways and plant science research tracking structures.", rows: [ { city: "St. Louis", program: "Research", count: 23, testimonial: "'State of the art genetic plant mapping data.' — Paula R., Colombia" } ] },
+            "MT": { name: "Montana", narrative: "Montana handles macro ecosystem preservation monitoring, land-use tracking, and natural resources sciences.", rows: [ { city: "Bozeman", program: "Research", count: 14, testimonial: "'Perfect spatial landscape analysis options.' — Diego N., Argentina" } ] },
+            "NE": { name: "Nebraska", narrative: "Nebraska scales water management technology paradigms and large-scale logistics hub performance metrics.", rows: [ { city: "Lincoln", program: "Education", count: 15, testimonial: "'Groundbreaking water retention strategy models.' — Kenji N., Japan" } ] },
+            "NV": { name: "Nevada", narrative: "Nevada monitors desert clean-energy generation installations and global hospitality network structures.", rows: [ { city: "Las Vegas", program: "Tourism", count: 54, testimonial: "'Unprecedented logistics of mega scale conventions.' — Ali M., UAE" } ] },
+            "NH": { name: "New Hampshire", narrative: "New Hampshire highlights technical microelectronics engineering options and private business strategy metrics.", rows: [ { city: "Manchester", program: "Education", count: 13, testimonial: "'Excellent faculty peer support architecture.' — Sarah F., Ireland" } ] },
+            "NJ": { name: "New Jersey", narrative: "New Jersey is a global powerhouse for pharmaceutical research lines and comprehensive freight transit operations.", rows: [ { city: "Newark", program: "Research", count: 47, testimonial: "'Direct exposure to global pharmaceutical labs.' — Dr. Kenzo A., Japan" } ] },
+            "NM": { name: "New Mexico", narrative: "New Mexico drives aerospace technology testing, grid power research systems, and multi-ethnic cultural studies.", rows: [ { city: "Albuquerque", program: "Research", count: 20, testimonial: "'Unprecedented access to localized solar labs.' — Maria E., Spain" } ] },
+            "NY": { name: "New York", narrative: "New York commands international financial tracking networks, global media frameworks, and massive cultural hubs.", rows: [ { city: "New York City", program: "Cultural Exchange", count: 142, testimonial: "'The cultural crossroads of global enterprise development.' — Fatima AL-H., Qatar" }, { city: "Buffalo", program: "Education", count: 30, testimonial: "'Rigorous research review and expert panels.' — David M., Australia" } ] },
+            "NC": { name: "North Carolina", narrative: "North Carolina features a premier research triangle cluster mapping biotechnology and advanced software frameworks.", rows: [ { city: "Raleigh", program: "Research", count: 56, testimonial: "'An incubator for cross disciplinary science tracks.' — Clara T., Denmark" } ] },
+            "ND": { name: "North Dakota", narrative: "North Dakota tracks large-scale agricultural outputs and petroleum extraction technology metrics.", rows: [ { city: "Fargo", program: "Education", count: 11, testimonial: "'Exceptional focus on mechanized production analysis.' — Jan V., Netherlands" } ] },
+            "OH": { name: "Ohio", narrative: "Ohio embodies the core industrial and academic heart of the American Midwest.", rows: [ { city: "Columbus", program: "Education", count: 25, testimonial: "'Developed deep community framework integration.' — Tariq S., Jordan" } ] },
+            "OK": { name: "Oklahoma", narrative: "Oklahoma guides meteorological tracking system research and regional tribal asset governance studies.", rows: [ { city: "Norman", program: "Research", count: 19, testimonial: "'Advanced atmospheric and severe storm simulation models.' — Luis P., Peru" } ] },
+            "OR": { name: "Oregon", narrative: "Oregon balances forestry sustainability research tracking, green technology development, and urban planning layouts.", rows: [ { city: "Portland", program: "Community Service", count: 27, testimonial: "'Inspirational progressive eco system layout tracks.' — Hana S., Malaysia" } ] },
+            "PA": { name: "Pennsylvania", narrative: "Pennsylvania integrates historically significant academic tracking platforms and materials manufacturing sectors.", rows: [ { city: "Philadelphia", program: "Education", count: 52, testimonial: "'Incredible access to archival research frameworks.' — Ahmed Y., Turkey" } ] },
+            "RI": { name: "Rhode Island", narrative: "Rhode Island specializes in design technologies, oceanography programs, and historic architectural conservation.", rows: [ { city: "Providence", program: "Cultural Exchange", count: 16, testimonial: "'Exquisite creative arts alignment paradigms.' — Luca M., Italy" } ] },
+            "SC": { name: "South Carolina", narrative: "South Carolina monitors international automotive manufacturing investments and global seaport trade corridors.", rows: [ { city: "Charleston", program: "Professional Development", count: 22, testimonial: "'Exceptional supply chain optimization tracking.' — Peter B., South Africa" } ] },
+            "SD": { name: "South Dakota", narrative: "South Dakota advances sub-surface physical science testing models and rural economic stabilization programs.", rows: [ { city: "Sioux Falls", program: "Community Service", count: 10, testimonial: "'Impactful community health initiative rollouts.' — Grace O., Nigeria" } ] },
+            "TN": { name: "Tennessee", narrative: "Tennessee maps precision nuclear engineering fields, medical diagnostics clusters, and world-class musical heritages.", rows: [ { city: "Oak Ridge", program: "Research", count: 28, testimonial: "'Unparalleled national physics lab infrastructure logs.' — Dr. Max W., Switzerland" } ] },
+            "TX": { name: "Texas", narrative: "Texas integrates extensive energy infrastructure networks and expanding enterprise corporate clusters.", rows: [ { city: "Austin", program: "Education", count: 42, testimonial: "'Altered my broad cultural outlook permanently.' — Sofia M., Brazil" }, { city: "Houston", program: "Research", count: 12, testimonial: "'Reinforced my technical management skill set.' — Amara K., Nigeria" } ] },
+            "UT": { name: "Utah", narrative: "Utah models advanced digital animation software tracks and data center systems engineering layout protocols.", rows: [ { city: "Salt Lake City", program: "Professional Development", count: 24, testimonial: "'Highly responsive enterprise computing hubs.' — Gabriel V., Brazil" } ] },
+            "VT": { name: "Vermont", narrative: "Vermont leads decentralized agricultural systems research and localized environmental law framework tracking.", rows: [ { city: "Burlington", program: "Community Service", count: 13, testimonial: "'Uncompromising dedication to sustainability benchmarks.' — Emma S., New Zealand" } ] },
+            "VA": { name: "Virginia", narrative: "Virginia acts as an elite gateway for public policy networks and defense intelligence enterprise tech tracks.", rows: [ { city: "Arlington", program: "Professional Development", count: 65, testimonial: "'At the center of global political matrix operations.' — Leila K., Lebanon" } ] },
+            "WA": { name: "Washington", narrative: "Washington commands cloud computing infrastructure clusters, aerospace manufacturing tracks, and global health research systems.", rows: [ { city: "Seattle", program: "Research", count: 59, testimonial: "'Data analytics deployment platforms of unmatched scale.' — Rohan S., India" } ] },
+            "WV": { name: "West Virginia", narrative: "West Virginia centers on environmental land extraction remediation technologies and biometrics research tracks.", rows: [ { city: "Morgantown", program: "Education", count: 14, testimonial: "'Engaging spatial mapping and forestry workflows.' — Filip T., Slovakia" } ] },
+            "WI": { name: "Wisconsin", narrative: "Wisconsin steers global biotechnology research lines and extensive cooperative agricultural systems analytics.", rows: [ { city: "Madison", program: "Research", count: 38, testimonial: "'Exceptional enzyme and stem cell data assets.' — Dr. Min-Ho J., South Korea" } ] },
+            "WY": { name: "Wyoming", narrative: "Wyoming monitors thermal geological energy arrays and state park preservation environmental modeling pipelines.", rows: [ { city: "Laramie", program: "Research", count: 12, testimonial: "'Pristine geophysics data logging environments.' — Elena V., Russia" } ] },
+            "PR": { name: "Puerto Rico", narrative: "Puerto Rico hosts pharmaceutical production centers, aerospace communication tracking arrays, and cultural legacies.", rows: [ { city: "San Juan", program: "Cultural Exchange", count: 45, testimonial: "'Vibrant community alignment with exceptional engineering networks.' — Roberto C., Spain" } ] },
+            "VI": { name: "Virgin Islands", narrative: "US Virgin Islands specialize in marine science preservation research tracks and sustainable island tourism structures.", rows: [ { city: "Charlotte Amalie", program: "Tourism", count: 14, testimonial: "'Exquisite coral ecosystem documentation workflows.' — Chloe S., Canada" } ] },
+            "GU": { name: "Guam", narrative: "Guam stands as a pivotal Indo-Pacific hub, tracking regional strategic defense operations and oceanic logistics.", rows: [ { city: "Hagatna", program: "Professional Development", count: 23, testimonial: "'Vital crossroads of Asia-Pacific maritime logic systems.' — Kenji A., Japan" } ] },
+            "AS": { name: "American Samoa", narrative: "American Samoa implements specialized maritime fisheries management programs and South Pacific cultural tracks.", rows: [ { city: "Pago Pago", program: "Community Service", count: 12, testimonial: "'Unique insight into communal asset preservation models.' — Teva R., Tahiti" } ] },
+            "MP": { name: "Northern Mariana Islands", narrative: "The Mariana Islands track localized tourism preservation economics and Western Pacific ecological data clusters.", rows: [ { city: "Saipan", program: "Tourism", count: 10, testimonial: "'Pristine environmental study field assets.' — Lin H., Taiwan" } ] },
+            "DC": { name: "District of Columbia", narrative: "The capital district commands federal international affairs coordination, policy tracking networks, and central management.", rows: [ { city: "Washington", program: "Professional Development", count: 154, testimonial: "'The structural heart of global programmatic design workflows.' — Amine K., Morocco" } ] }
+        };
+
+        const cityCoordinates = {
+            "Birmingham": [-86.8104, 33.5186], "Mobile": [-88.0399, 30.6954], "Anchorage": [-149.9003, 61.2181],
+            "Phoenix": [-112.0740, 33.4484], "Little Rock": [-92.2896, 34.7465], "San Diego": [-117.1611, 32.7157],
+            "Sacramento": [-121.4944, 38.5816], "Los Angeles": [-118.2437, 34.0522], "Denver": [-104.9903, 39.7392],
+            "Hartford": [-72.6734, 41.7658], "Wilmington": [-75.5484, 39.7447], "Miami": [-80.1918, 25.7617],
+            "Gainesville": [-82.3248, 29.6516], "Atlanta": [-84.3880, 33.7490], "Honolulu": [-157.8583, 21.3069],
+            "Boise": [-116.2023, 43.6150], "Chicago": [-87.6298, 41.8781], "Indianapolis": [-86.1581, 39.7684],
+            "Des Moines": [-93.6091, 41.5868], "Wichita": [-97.3301, 37.6872], "Louisville": [-85.7585, 38.2527],
+            "New Orleans": [-90.0715, 29.9511], "Portland": [-122.6765, 45.5231], "Baltimore": [-76.6122, 39.2904],
+            "Boston": [-71.0589, 42.3601], "Detroit": [-83.0458, 42.3314], "Minneapolis": [-93.2650, 44.9778],
+            "Jackson": [-90.1848, 32.2988], "St. Louis": [-90.1928, 38.6270], "Bozeman": [-111.0363, 45.6770],
+            "Lincoln": [-96.7026, 40.8136], "Las Vegas": [-115.1398, 36.1699], "Manchester": [-71.4548, 42.9956],
+            "Newark": [-74.1724, 40.7357], "Albuquerque": [-106.6504, 35.0844], "New York City": [-74.0060, 40.7128],
+            "Buffalo": [-78.8784, 42.8864], "Raleigh": [-78.6382, 35.7796], "Fargo": [-96.7898, 46.8772],
+            "Columbus": [-82.9988, 39.9612], "Norman": [-97.4395, 35.2226], "Philadelphia": [-75.1652, 39.9526],
+            "Providence": [-71.4128, 41.8240], "Charleston": [-79.9311, 32.7765], "Sioux Falls": [-96.7283, 43.5473],
+            "Oak Ridge": [-84.2696, 36.0104], "Austin": [-97.7431, 30.2672], "Houston": [-95.3698, 29.7604],
+            "Salt Lake City": [-111.8910, 40.7608], "Burlington": [-73.2121, 44.4759], "Arlington": [-77.1043, 38.8795],
+            "Seattle": [-122.3321, 47.6062], "Morgantown": [-79.9559, 39.6295], "Madison": [-89.4012, 43.0731],
+            "Laramie": [-105.5911, 41.3114], "Washington": [-77.0369, 38.9072]
+        };
+
+        const topoIdMap = {
+            "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR", "California": "CA",
+            "Colorado": "CO", "Connecticut": "CT", "Delaware": "DE", "Florida": "FL", "Georgia": "GA",
+            "Hawaii": "HI", "Idaho": "ID", "Illinois": "IL", "Indiana": "IN", "Iowa": "IA",
+            "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA", "Maine": "ME", "Maryland": "MD",
+            "Massachusetts": "MA", "Michigan": "MI", "Minnesota": "MN", "Mississippi": "MS", "Missouri": "MO",
+            "Montana": "MT", "Nebraska": "NE", "Nevada": "NV", "New Hampshire": "NH", "New Jersey": "NJ",
+            "New Mexico": "NM", "New York": "NY", "North Carolina": "NC", "North Dakota": "ND", "Ohio": "OH",
+            "Oklahoma": "OK", "Oregon": "OR", "Pennsylvania": "PA", "Rhode Island": "RI", "South Carolina": "SC",
+            "South Dakota": "SD", "Tennessee": "TN", "Texas": "TX", "Utah": "UT", "Vermont": "VT",
+            "Virginia": "VA", "Washington": "WA", "West Virginia": "WV", "Wisconsin": "WI", "Wyoming": "WY",
+            "Puerto Rico": "PR", "District of Columbia": "DC"
+        };
+
+        const stateColorThemes = {
+            "CA": { bg: "linear-gradient(135deg, #FF7E5F, #FEB47B)", badges: ["🚀 Innovation Hub", "🌍 Global Gateway", "🎓 Academic Excellence"], icons: ["☀️", "💡", "🎓"] },
+            "TX": { bg: "linear-gradient(135deg, #E65C00, #F9D423)", badges: ["⭐ Lone Star Anchor", "💼 Industrial Core"], icons: ["🌵", "⭐", "🤠"] },
+            "FL": { bg: "linear-gradient(135deg, #00C6FF, #0072FF)", badges: ["🌴 Tropical Logistics", "🏖️ Tourism Leader"], icons: ["🌊", "🌴", "☀️"] },
+            "OH": { bg: "linear-gradient(135deg, #513829, #A0522D)", badges: ["🍂 Midwest Heart", "🤝 Community Builder"], icons: ["🍂", "🌽", "🌳"] },
+            "NY": { bg: "linear-gradient(135deg, #141E30, #243B55)", badges: ["🗽 Global Financial Hub", "🌍 Media Center"], icons: ["🗽", "🏙️", "🎭"] },
+            "DC": { bg: "linear-gradient(135deg, #D22630, #112E51)", badges: ["🏛️ Federal Epicenter", "💼 Executive Core"], icons: ["🏛️", "⚖️", "🇺🇸"] },
+            "DEFAULT": { bg: "linear-gradient(135deg, #112E51, #2A4365)", badges: ["🤝 Active Community Tracker", "🎓 Educational Pillar"], icons: ["🏛️", "🌍", "✨"] }
+        };
+
+        const trackDescriptions = {
+            "ALL": "Displays all ongoing structural pathways and geographic footprints tracked by the State Department.",
+            "Research": "Monitors global joint laboratory exploration models. Essential for identifying international scientific dependencies and fostering cross-border technological advancements.",
+            "Education": "Tracks academic enrollment and cross-cultural training pathways. Critical for strengthening localized university profiles and building long-term scholastic partnerships.",
+            "Cultural Exchange": "Highlights permanent structural interpersonal alliances and public diplomacy initiatives, establishing direct citizen diplomacy networks.",
+            "Community Service": "Quantifies civic resource allocation, volunteer ecosystems, and localized outreach initiatives driven by international exchange programs.",
+            "Professional Development": "Analyzes high-level professional frameworks and skills training that accelerates local structural workforce execution and economic ties."
+        };
+
+        let operationalChartInstance = null;
+        let globalSelectedStateCode = "CA";
+        let activeThemeFilter = "ALL";
+        let currentCarouselQuotesArray = [];
+        let runningCarouselPointerIndex = 0;
+        let globalCarouselTimerId = null;
+
+        function playInterfaceSound(type) {
+            const el = document.getElementById(`snd-${type}`);
+            if (el) { el.currentTime = 0; el.play().catch(()=>{}); }
+        }
+
+        function exportToPDF() {
+            alert("Executive Summary PDF compilation started. In a production environment, this will trigger the document generation microservice.");
+        }
+
+        function toggleCompareMode() {
+            alert("State Comparison tool initiated. Select a secondary jurisdiction from the dashboard to run cross-metrics.");
+            navigateTo('home');
+        }
+
+        function runLandingWelcomeSequencePipeline() {
+            const sequenceStages = ["Initializing connection to Bureau records...", "Compiling Executive Summaries...", "Loading Geographic Footprints...", "Secure Environment Ready."];
+            let stageIndex = 0;
+            const targetEl = document.getElementById('welcome-sequence-text');
+            
+            function stepStage() {
+                if(stageIndex < sequenceStages.length) {
+                    targetEl.innerText = sequenceStages[stageIndex];
+                    stageIndex++;
+                    setTimeout(stepStage, 700);
+                }
+            }
+            stepStage();
+        }
+
+        function transitionFromLandingToDashboard() {
+            playInterfaceSound('click');
+            const landing = document.getElementById('view-landing');
+            landing.classList.add('opacity-0', 'pointer-events-none');
+            setTimeout(() => landing.remove(), 700);
+        }
+
+        function initTypewriterHeadlineQuote() {
+            const allQuotes = [];
+            Object.values(masterComprehensiveStateDataMap).forEach(s => {
+                s.rows.forEach(r => { if(r.testimonial) allQuotes.push(r.testimonial); });
+            });
+            const chosenQuote = allQuotes[Math.floor(Math.random() * allQuotes.length)] || "Exchange programs build long-term community relationships and vital diplomatic ties.";
+            let charIndex = 0;
+            const targetEl = document.getElementById('typewriter-quote-target');
+            targetEl.innerText = '';
+            
+            function typeNextChar() {
+                if (charIndex < chosenQuote.length) {
+                    targetEl.innerText += chosenQuote.charAt(charIndex);
+                    charIndex++;
+                    setTimeout(typeNextChar, 20);
+                }
+            }
+            typeNextChar();
+        }
+
+        function computeAndRenderStateRankings() {
+            const calculatedRecords = Object.entries(masterComprehensiveStateDataMap).map(([code, data]) => {
+                const totalPlacements = data.rows.reduce((a,b) => a + b.count, 0);
+                return { code, name: data.name, placements: totalPlacements, cities: data.rows.length };
+            });
+
+            const topByPlacements = [...calculatedRecords].sort((a,b) => b.placements - a.placements).slice(0, 4);
+            const gridTarget = document.getElementById('state-rankings-injection-grid');
+            
+            gridTarget.innerHTML = `
+                <div class="bg-slate-50 dark:bg-slate-800 p-4 rounded border border-slate-300 dark:border-slate-700">
+                    <h4 class="font-black text-xs text-brand-blue dark:text-blue-400 uppercase mb-3 border-b border-slate-300 dark:border-slate-600 pb-2">👑 Top By Placement Volume</h4>
+                    <div class="space-y-1.5 text-slate-800 dark:text-slate-200">
+                        ${topByPlacements.map((s, i) => `<div class="flex justify-between py-0.5"><span>${i+1}. ${s.name}</span><span class="font-bold">${s.placements}</span></div>`).join('')}
+                    </div>
+                </div>
+                <div class="bg-slate-50 dark:bg-slate-800 p-4 rounded border border-slate-300 dark:border-slate-700">
+                    <h4 class="font-black text-xs text-brand-red dark:text-red-400 uppercase mb-3 border-b border-slate-300 dark:border-slate-600 pb-2">🏙️ Top Municipal Footprints</h4>
+                    <div class="space-y-1.5 text-slate-800 dark:text-slate-200">
+                        ${[...calculatedRecords].sort((a,b)=>b.cities-a.cities).slice(0,4).map((s,i)=>`<div class="flex justify-between py-0.5"><span>${i+1}. ${s.name}</span><span class="font-bold">${s.cities} hubs</span></div>`).join('')}
+                    </div>
+                </div>
+                <div class="bg-slate-50 dark:bg-slate-800 p-4 rounded border border-slate-300 dark:border-slate-700">
+                    <h4 class="font-black text-xs text-amber-700 dark:text-brand-gold uppercase mb-3 border-b border-slate-300 dark:border-slate-600 pb-2">🎯 System Efficiency Clearances</h4>
+                    <div class="space-y-2 text-slate-800 dark:text-slate-200 mt-2">
+                        <div class="flex justify-between"><span>Tier-1 Active Load</span><span class="text-emerald-700 dark:text-emerald-400 font-bold">OPTIMAL</span></div>
+                        <div class="flex justify-between"><span>Data Registry Sync</span><span class="text-emerald-700 dark:text-emerald-400 font-bold">100% SECURE</span></div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function computeNationalFunFacts() {
+            let maxState = { name: 'None', count: 0, code: '' };
+            let totalOverall = 0;
+
+            Object.keys(masterComprehensiveStateDataMap).forEach(code => {
+                const state = masterComprehensiveStateDataMap[code];
+                let stateTotal = state.rows.reduce((a,b)=>a+b.count, 0);
+                totalOverall += stateTotal;
+                if (stateTotal > maxState.count) { maxState = { name: state.name, count: stateTotal, code: code }; }
+            });
+
+            const container = document.getElementById('fun-facts-container');
+            container.innerHTML = `
+                <div class="bg-white dark:bg-slate-900 p-5 rounded-xl shadow-sm border border-slate-300 dark:border-slate-800 flex items-center gap-4 cursor-pointer hover:border-brand-blue transition-all" onclick="viewStateReport('${maxState.code}')" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' ') viewStateReport('${maxState.code}')" aria-label="View report for ${maxState.name}, Largest Track">
+                    <div class="p-3 bg-blue-50 dark:bg-blue-950 text-brand-blue dark:text-blue-400 rounded-full" aria-hidden="true"><i data-lucide="award" class="w-6 h-6"></i></div>
+                    <div>
+                        <h3 class="text-xs text-slate-600 dark:text-slate-400 font-bold uppercase tracking-widest">🏆 Hall of Impact: Largest Track</h3>
+                        <p class="text-lg font-black text-slate-900 dark:text-white">${maxState.name} <span class="text-sm text-brand-red font-bold">(${maxState.count} placements)</span></p>
+                    </div>
+                </div>
+                <div class="bg-white dark:bg-slate-900 p-5 rounded-xl shadow-sm border border-slate-300 dark:border-slate-800 flex items-center gap-4">
+                    <div class="p-3 bg-red-50 dark:bg-red-950 text-brand-red dark:text-red-400 rounded-full" aria-hidden="true"><i data-lucide="shield-check" class="w-6 h-6"></i></div>
+                    <div>
+                        <h3 class="text-xs text-slate-600 dark:text-slate-400 font-bold uppercase tracking-widest">⚡ Greatest Community Impact</h3>
+                        <p class="text-lg font-black text-slate-900 dark:text-white">District of Columbia Anchor</p>
+                    </div>
+                </div>
+                <div class="bg-white dark:bg-slate-900 p-5 rounded-xl shadow-sm border border-slate-300 dark:border-slate-800 flex items-center gap-4">
+                    <div class="p-3 bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-brand-gold rounded-full" aria-hidden="true"><i data-lucide="globe-2" class="w-6 h-6"></i></div>
+                    <div>
+                        <h3 class="text-xs text-slate-600 dark:text-slate-400 font-bold uppercase tracking-widest">📊 System Aggregate Load</h3>
+                        <p class="text-lg font-black text-slate-900 dark:text-white">${totalOverall.toLocaleString()} Slots</p>
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function initializeGeographicSvgMap() {
+            const width = 975, height = 610;
+            d3.select("#d3-map-wrapper svg").remove();
+
+            const svg = d3.select("#d3-map-wrapper").append("svg")
+                .attr("viewBox", `0 0 ${width} ${height}`)
+                .attr("class", "w-full h-auto max-h-[500px] relative z-10");
+
+            const popover = document.getElementById('map-popover');
+            
+            d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json").then(us => {
+                const projection = d3.geoAlbersUsa().scale(1300).translate([487.5, 305]);
+                const path = d3.geoPath().projection(projection);
+
+                svg.append("g")
+                    .selectAll("path")
+                    .data(topojson.feature(us, us.objects.states).features)
+                    .join("path")
+                    .attr("d", path)
+                    .attr("class", d => {
+                        const code = topoIdMap[d.properties.name] || "";
+                        return masterComprehensiveStateDataMap[code] ? "state-path stroke-white dark:stroke-gray-950 fill-blue-600/80 dark:fill-blue-900/80" : "state-path stroke-white dark:stroke-gray-950 fill-slate-200 dark:fill-slate-800/40";
+                    })
+                    .attr("id", d => `svg-path-node-${topoIdMap[d.properties.name] || 'unknown'}`)
+                    .attr("tabindex", d => masterComprehensiveStateDataMap[topoIdMap[d.properties.name]] ? "0" : "-1")
+                    .attr("role", d => masterComprehensiveStateDataMap[topoIdMap[d.properties.name]] ? "button" : "")
+                    .attr("aria-label", d => {
+                        const code = topoIdMap[d.properties.name];
+                        return code && masterComprehensiveStateDataMap[code] ? `View Fact Sheet for ${masterComprehensiveStateDataMap[code].name}` : d.properties.name;
+                    })
+                    .on("keydown", function(event, d) {
+                        if(event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            const code = topoIdMap[d.properties.name];
+                            if (code && masterComprehensiveStateDataMap[code]) {
+                                playInterfaceSound('click');
+                                d3.selectAll(".state-path").classed("state-selected-glow", false);
+                                d3.select(this).classed("state-selected-glow", true);
+                                viewStateReport(code);
+                                popover.classList.add('hidden');
+                            }
+                        }
+                    })
+                    .on("click", function(event, d) {
+                        const code = topoIdMap[d.properties.name];
+                        if (code && masterComprehensiveStateDataMap[code]) {
+                            playInterfaceSound('click');
+                            d3.selectAll(".state-path").classed("state-selected-glow", false);
+                            d3.select(this).classed("state-selected-glow", true);
+                            viewStateReport(code);
+                            popover.classList.add('hidden');
+                        }
+                    });
+
+                svg.append("g")
+                    .attr("class", "state-labels-layer pointer-events-none")
+                    .selectAll("text")
+                    .data(topojson.feature(us, us.objects.states).features)
+                    .join("text")
+                    .attr("transform", d => {
+                        const centroid = path.centroid(d);
+                        return centroid && !isNaN(centroid[0]) ? `translate(${centroid})` : "translate(-1000,-1000)";
+                    })
+                    .attr("text-anchor", "middle")
+                    .attr("dy", "0.35em")
+                    .text(d => topoIdMap[d.properties.name] || "")
+                    .attr("class", "text-[11px] font-black fill-slate-800/60 dark:fill-slate-100/40 uppercase tracking-widest no-print select-none transition-opacity duration-300");
+
+                const cityGroup = svg.append("g").attr("class", "city-markers-layer relative z-20");
+
+                Object.keys(masterComprehensiveStateDataMap).forEach(code => {
+                    const stateNode = masterComprehensiveStateDataMap[code];
+                    stateNode.rows.forEach(row => {
+                        let lookupCity = row.city;
+                        if(lookupCity === "Portland" && code === "ME") lookupCity = "Portland, ME";
+                        
+                        const coords = cityCoordinates[lookupCity] || cityCoordinates[row.city];
+                        if (coords) {
+                            const projected = projection(coords);
+                            if (projected) {
+                                cityGroup.append("circle")
+                                    .attr("cx", projected[0])
+                                    .attr("cy", projected[1])
+                                    .attr("r", 4)
+                                    .attr("class", "city-marker fill-brand-gold stroke-white dark:stroke-slate-900 stroke-[1.5px] shadow-sm drop-shadow-md")
+                                    .attr("tabindex", "0")
+                                    .attr("role", "button")
+                                    .attr("aria-label", `View city program details for ${row.city}, ${code}`)
+                                    .on("mouseenter", function(event) {
+                                        playInterfaceSound('hover');
+                                        d3.select(this).attr("r", 7).classed("stroke-brand-red", true);
+                                        
+                                        popover.innerHTML = `
+                                            <div class="font-black text-brand-gold uppercase text-xs border-b border-slate-800 pb-1.5 flex items-center gap-1">📍 ${row.city}, ${code}</div>
+                                            <div class="mt-1.5 text-white font-bold text-sm">${row.program} Track</div>
+                                            <div class="text-xs text-slate-300 mt-1">${row.count} Active Participants</div>
+                                        `;
+                                        popover.classList.remove('hidden');
+                                    })
+                                    .on("focus", function(event) {
+                                        playInterfaceSound('hover');
+                                        d3.select(this).attr("r", 7).classed("stroke-brand-red", true);
+                                        popover.innerHTML = `
+                                            <div class="font-black text-brand-gold uppercase text-xs border-b border-slate-800 pb-1.5 flex items-center gap-1">📍 ${row.city}, ${code}</div>
+                                            <div class="mt-1.5 text-white font-bold text-sm">${row.program} Track</div>
+                                            <div class="text-xs text-slate-300 mt-1">${row.count} Active Participants</div>
+                                        `;
+                                        const bounds = document.getElementById('d3-map-wrapper').getBoundingClientRect();
+                                        const markerBounds = this.getBoundingClientRect();
+                                        popover.style.left = (markerBounds.left - bounds.left + 14) + 'px';
+                                        popover.style.top = (markerBounds.top - bounds.top + 14) + 'px';
+                                        popover.classList.remove('hidden');
+                                    })
+                                    .on("mousemove", function(event) {
+                                        const bounds = document.getElementById('d3-map-wrapper').getBoundingClientRect();
+                                        popover.style.left = (event.clientX - bounds.left + 14) + 'px';
+                                        popover.style.top = (event.clientY - bounds.top + 14) + 'px';
+                                    })
+                                    .on("mouseleave", function() {
+                                        d3.select(this).attr("r", 4).classed("stroke-brand-red", false);
+                                        popover.classList.add('hidden');
+                                    })
+                                    .on("blur", function() {
+                                        d3.select(this).attr("r", 4).classed("stroke-brand-red", false);
+                                        popover.classList.add('hidden');
+                                    })
+                                    .on("keydown", function(event) {
+                                        if(event.key === 'Enter' || event.key === ' ') {
+                                            event.preventDefault();
+                                            playInterfaceSound('click');
+                                            viewStateReport(code);
+                                            popover.classList.add('hidden');
+                                        }
+                                    })
+                                    .on("click", function() {
+                                        playInterfaceSound('click');
+                                        viewStateReport(code);
+                                        popover.classList.add('hidden');
+                                    });
+                            }
+                        }
+                    });
+                });
+
+                appendTerritoryBadgesLayer();
+            });
+        }
+
+        function appendTerritoryBadgesLayer() {
+            const wrapper = document.getElementById('d3-map-wrapper');
+            let layer = document.getElementById('territory-svg-overlay-layer');
+            if(layer) layer.remove();
+
+            layer = document.createElement('div');
+            layer.id = "territory-svg-overlay-layer";
+            layer.className = "mt-4 flex flex-wrap items-center justify-center gap-2 p-4 bg-slate-100 dark:bg-slate-800/50 rounded-lg text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 w-full no-print";
+            layer.innerHTML = `<span class="text-xs text-slate-700 dark:text-slate-300 font-black mr-2 flex items-center"><i data-lucide="map-pin" class="w-4 h-4 mr-1" aria-hidden="true"></i> Territories & Capital Registry:</span>`;
+            
+            ["PR", "VI", "GU", "AS", "MP", "DC"].forEach(code => {
+                const node = masterComprehensiveStateDataMap[code];
+                const btn = document.createElement('button');
+                btn.className = "px-4 py-2 rounded bg-white dark:bg-slate-900 shadow-sm hover:bg-brand-blue hover:text-white transition border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 min-h-[44px]";
+                btn.innerText = `${code} - ${node.name}`;
+                btn.onclick = () => { playInterfaceSound('click'); viewStateReport(code); };
+                layer.appendChild(btn);
+            });
+            
+            wrapper.parentNode.insertBefore(layer, wrapper.nextSibling);
+            lucide.createIcons();
+        }
+
+        function filterMapByTheme(theme) {
+            activeThemeFilter = theme;
+            document.querySelectorAll('.theme-filter-btn').forEach(b => {
+                b.classList.remove('bg-brand-blue', 'text-white');
+                b.classList.add('bg-white', 'dark:bg-slate-800', 'text-slate-800', 'dark:text-slate-200');
+            });
+            event.currentTarget.classList.remove('bg-white', 'dark:bg-slate-800', 'text-slate-800', 'dark:text-slate-200');
+            event.currentTarget.classList.add('bg-brand-blue', 'text-white');
+            
+            const descPanel = document.getElementById('track-description-panel');
+            if(trackDescriptions[theme]) {
+                const mapExplanation = theme === "ALL" 
+                    ? "Currently showing all states with active global exchange frameworks."
+                    : "Showing states with active programs in this analytic category. States without matching program data are faded out.";
+
+                descPanel.innerHTML = `
+                    <strong><i data-lucide="info" class="w-5 h-5 inline-block mb-0.5 text-brand-blue dark:text-blue-400" aria-hidden="true"></i> Strategic Relevancy (${theme}):</strong> ${trackDescriptions[theme]}
+                    <div class="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-600 dark:text-slate-300">
+                        <i data-lucide="eye" class="w-4 h-4 inline-block mb-0.5 mr-1" aria-hidden="true"></i> ${mapExplanation}
+                    </div>
+                `;
+                descPanel.classList.remove('hidden');
+                lucide.createIcons();
+            } else {
+                descPanel.classList.add('hidden');
+            }
+
+            Object.keys(masterComprehensiveStateDataMap).forEach(code => {
+                const pathEl = document.getElementById(`svg-path-node-${code}`);
+                if(!pathEl) return;
+                const matches = theme === "ALL" || masterComprehensiveStateDataMap[code].rows.some(r => r.program === theme);
+                pathEl.setAttribute("class", matches ? "state-path stroke-white dark:stroke-gray-950 fill-blue-600 dark:fill-blue-900" : "state-path stroke-white dark:stroke-gray-950 fill-slate-200 dark:fill-slate-800/40 opacity-40");
+            });
+        }
+
+        function animateValueCounter(id, start, end, duration) {
+            const obj = document.getElementById(id);
+            if (!obj) return;
+            // Respect prefers-reduced-motion
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                obj.innerHTML = end.toLocaleString();
+                return;
+            }
+            let startTimestamp = null;
+            const step = (timestamp) => {
+                if (!startTimestamp) startTimestamp = timestamp;
+                const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                obj.innerHTML = Math.floor(progress * (end - start) + start).toLocaleString();
+                if (progress < 1) { window.requestAnimationFrame(step); }
+            };
+            window.requestAnimationFrame(step);
+        }
+
+        function viewStateReport(code) {
+            const data = masterComprehensiveStateDataMap[code];
+            if (!data) return;
+
+            globalSelectedStateCode = code;
+            
+            const theme = stateColorThemes[code] || stateColorThemes["DEFAULT"];
+            document.getElementById('state-hero-gradient-box').style.background = theme.bg;
+
+            const iconsOverlay = document.getElementById('state-floating-icons-overlay');
+            iconsOverlay.innerHTML = '';
+            for (let i = 0; i < 5; i++) {
+                const span = document.createElement('span');
+                span.className = "absolute floating-icon-unit select-none opacity-20 pointer-events-none";
+                span.style.left = `${Math.random() * 90}%`; span.style.top = `${Math.random() * 70}%`;
+                span.innerText = theme.icons[Math.floor(Math.random() * theme.icons.length)];
+                span.setAttribute("aria-hidden", "true");
+                iconsOverlay.appendChild(span);
+            }
+
+            document.getElementById('state-title-header').innerText = data.name;
+            document.getElementById('state-narrative-summary').innerText = data.narrative;
+            document.getElementById('state-breadcrumb-label').innerText = data.name;
+
+            const badgesRow = document.getElementById('state-badges-injection-row');
+            badgesRow.innerHTML = theme.badges.map(b => `<span class="px-3 py-1.5 bg-white/20 text-white border border-white/40 rounded-md text-xs uppercase font-black tracking-widest backdrop-blur-sm">${b}</span>`).join('');
+
+            let aggregatePlacements = 0, structuredProgramsMap = {}, uniqueCities = new Set();
+            data.rows.forEach(r => {
+                aggregatePlacements += r.count;
+                uniqueCities.add(r.city);
+                structuredProgramsMap[r.program] = (structuredProgramsMap[r.program] || 0) + r.count;
+            });
+
+            document.getElementById('spotlight-program-title').innerText = data.rows[0].program + " Tracking Segment";
+            document.getElementById('spotlight-program-desc').innerText = `Main framework focus inside ${data.name} centers on supporting operational loads across municipalities like ${data.rows[0].city}.`;
+            document.getElementById('spotlight-program-slots').innerText = `${data.rows[0].count} Verified Channels`;
+            document.getElementById('geographic-footprint-text').innerText = `${data.name} encompasses ${uniqueCities.size} major hub cities hosting active international exchange metrics.`;
+
+            document.getElementById('ai-insight-text-injection-node').innerText = `"${data.name} leverages a diversified array of ${uniqueCities.size} municipal infrastructure hubs. The quantitative variance predicts a stable growth trajectory for the upcoming fiscal cycle, directly reinforcing global collaborative goals."`;
+
+            document.getElementById('flip-card-back-text-node').innerHTML = `
+                <h4 class="font-black text-xs uppercase tracking-widest text-brand-blue mb-2">Ecosystem Telemetry</h4>
+                <p>"${data.name} channels approximately ${(aggregatePlacements * 1.6).toFixed(0)} aggregate instructional training hours through localized framework configurations."</p>
+            `;
+
+            const worldBox = document.getElementById('world-connections-rows-box');
+            worldBox.innerHTML = data.rows.map((r, i) => `
+                <div class="flex items-center justify-between text-xs font-mono bg-slate-50 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700">
+                    <span class="text-slate-800 dark:text-slate-200 font-bold" aria-hidden="true">📍 ${r.city}</span>
+                    <span class="sr-only">${r.city}</span>
+                    <span class="text-slate-400" aria-hidden="true">···</span>
+                    <span class="text-brand-blue dark:text-blue-400 font-semibold">${r.count} slots active</span>
+                </div>
+            `).join('');
+
+            const density = Math.min(100, Math.floor((aggregatePlacements / 160) * 100));
+            document.getElementById('circle-gauge-text').innerText = `${density}%`;
+            document.getElementById('circle-gauge-stroke-node').style.strokeDashoffset = 251.2 - (251.2 * density) / 100;
+
+            navigateTo('state');
+
+            // Handle progress bars for screen readers
+            document.getElementById('progress-bar-placements').parentElement.setAttribute("aria-valuenow", Math.min(100, (aggregatePlacements/140)*100));
+            document.getElementById('progress-bar-cities').parentElement.setAttribute("aria-valuenow", Math.min(100, (uniqueCities.size/4)*100));
+            document.getElementById('progress-bar-programs').parentElement.setAttribute("aria-valuenow", Math.min(100, (Object.keys(structuredProgramsMap).length/3)*100));
+
+            setTimeout(() => {
+                animateValueCounter('dash-state-placements', 0, aggregatePlacements, 800);
+                animateValueCounter('dash-state-cities', 0, uniqueCities.size, 600);
+                animateValueCounter('dash-state-programs', 0, Object.keys(structuredProgramsMap).length, 600);
+
+                if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    document.getElementById('progress-bar-placements').style.width = `${Math.min(100, (aggregatePlacements/140)*100)}%`;
+                    document.getElementById('progress-bar-cities').style.width = `${Math.min(100, (uniqueCities.size/4)*100)}%`;
+                    document.getElementById('progress-bar-programs').style.width = `${Math.min(100, (Object.keys(structuredProgramsMap).length/3)*100)}%`;
+                } else {
+                    document.getElementById('progress-bar-placements').style.width = `${Math.min(100, (aggregatePlacements/140)*100)}%`;
+                    document.getElementById('progress-bar-cities').style.width = `${Math.min(100, (uniqueCities.size/4)*100)}%`;
+                    document.getElementById('progress-bar-programs').style.width = `${Math.min(100, (Object.keys(structuredProgramsMap).length/3)*100)}%`;
+                    document.getElementById('progress-bar-placements').style.transition = 'none';
+                    document.getElementById('progress-bar-cities').style.transition = 'none';
+                    document.getElementById('progress-bar-programs').style.transition = 'none';
+                }
+                
+                updateAnalyticalStateDistributionCharts(structuredProgramsMap);
+                initializeTestimonialCarouselSystem(data.rows);
+            }, 300);
+            
+            document.getElementById('view-state').focus();
+        }
+
+        function updateAnalyticalStateDistributionCharts(dataMap) {
+            const ctx = document.getElementById('stateDistributionChart');
+            if (operationalChartInstance) operationalChartInstance.destroy();
+            const isDark = document.documentElement.classList.contains('dark');
+            
+            operationalChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: Object.keys(dataMap),
+                    datasets: [{
+                        label: 'Active Participants',
+                        data: Object.values(dataMap),
+                        backgroundColor: ['#112E51', '#D22630', '#00A3E0', '#FFC72C'],
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { 
+                        x: { grid: { display: false }, ticks: { color: isDark ? '#E2E8F0' : '#1E293B', font: { size: 12 } } },
+                        y: { border: { dash: [4, 4] }, ticks: { color: isDark ? '#E2E8F0' : '#1E293B', font: { size: 12 } } }
+                    }
+                }
+            });
+        }
+
+        function initializeTestimonialCarouselSystem(rows) {
+            if (globalCarouselTimerId) clearInterval(globalCarouselTimerId);
+            currentCarouselQuotesArray = rows;
+            runningCarouselPointerIndex = 0;
+            renderTestimonialCarouselCardSlide();
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                globalCarouselTimerId = setInterval(() => advanceCarouselIndex(1), 7000);
+            }
+        }
+
+        function advanceCarouselIndex(dir) {
+            if(!currentCarouselQuotesArray.length) return;
+            runningCarouselPointerIndex = (runningCarouselPointerIndex + dir + currentCarouselQuotesArray.length) % currentCarouselQuotesArray.length;
+            renderTestimonialCarouselCardSlide();
+        }
+
+        function renderTestimonialCarouselCardSlide() {
+            const row = currentCarouselQuotesArray[runningCarouselPointerIndex];
+            if (!row) return;
+
+            const parts = row.testimonial.split(' — ');
+            const metaSegments = (parts[1] || 'Alumni, World Hub').split(', ');
+
+            document.getElementById('carouselQuoteText').innerText = parts[0];
+            document.getElementById('carousel-author-label').innerText = metaSegments[0];
+            document.getElementById('carousel-country-sublabel').innerText = metaSegments[1] || 'Partner Sector';
+            document.getElementById('carousel-program-label').innerText = row.program;
+            document.getElementById('carousel-counter-label').innerText = `${runningCarouselPointerIndex + 1} / ${currentCarouselQuotesArray.length}`;
+            
+            const flags = { "Germany": "🇩🇪", "Japan": "🇯🇵", "Mexico": "🇲🇽", "France": "🇫🇷", "Senegal": "🇸🇳", "India": "🇮🇳", "UK": "🇬🇧", "Egypt": "🇪🇬" };
+            document.getElementById('carousel-flag-placeholder').innerText = flags[metaSegments[1]] || "🌍";
+        }
+
+        function navigateTo(viewId) {
+            ['home', 'state', 'directory'].forEach(v => {
+                document.getElementById(`view-${v}`).classList.add('hidden');
+                const btn = document.getElementById(`nav-${v}`);
+                if(btn) btn.className = "px-4 py-2 rounded transition text-slate-300 hover:text-white hover:bg-slate-800/40 min-h-[44px]";
+            });
+            document.getElementById(`view-${viewId}`).classList.remove('hidden');
+            const currentBtn = document.getElementById(`nav-${viewId}`);
+            if(currentBtn) currentBtn.className = "px-4 py-2 rounded transition bg-brand-blue text-white font-bold shadow-sm min-h-[44px]";
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function handleSearchInput(val) {
+            const panel = document.getElementById('searchSuggestionsPanel');
+            const term = val.toLowerCase().trim();
+            if(!term) { panel.classList.add('hidden'); return; }
+            
+            const matches = Object.entries(masterComprehensiveStateDataMap).filter(([code, data]) => 
+                data.name.toLowerCase().includes(term) || code.toLowerCase().includes(term) || data.rows.some(r => r.program.toLowerCase().includes(term)) || data.rows.some(r => r.city.toLowerCase().includes(term))
+            );
+            
+            if(matches.length) {
+                panel.innerHTML = matches.map(([code, data]) => `
+                    <div class="px-4 py-3 cursor-pointer flex items-center justify-between border-b border-slate-200 dark:border-slate-700 last:0 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:bg-slate-100 dark:focus-visible:bg-slate-700" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ') executeSearchNavigation('${code}')" onmousedown="executeSearchNavigation('${code}')">
+                        <span class="font-bold text-slate-900 dark:text-slate-100"><span aria-hidden="true">🇺🇸</span> ${data.name}</span>
+                        <span class="text-xs bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 px-2 py-1 rounded font-mono">${code}</span>
+                    </div>`).join('');
+                panel.classList.remove('hidden');
+            } else { panel.classList.add('hidden'); }
+        }
+        function hideSearchSuggestions() { setTimeout(() => document.getElementById('searchSuggestionsPanel').classList.add('hidden'), 250); }
+        function executeSearchNavigation(code) {
+            document.getElementById('stateSearchInput').value = '';
+            viewStateReport(code);
+        }
+
+        function showDirectoryView() {
+            const grid = document.getElementById('directoryListGridBox');
+            grid.innerHTML = Object.entries(masterComprehensiveStateDataMap).map(([code, data]) => {
+                const total = data.rows.reduce((a,b)=>a+b.count, 0);
+                return `
+                    <div class="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 p-5 rounded-xl cursor-pointer hover:border-brand-blue hover:scale-[1.01] transition-all" onclick="viewStateReport('${code}')" tabindex="0" role="button" aria-label="View Data Index for ${data.name}" onkeydown="if(event.key==='Enter'||event.key===' ') viewStateReport('${code}')">
+                        <div class="flex items-center justify-between">
+                            <h3 class="font-black text-slate-900 dark:text-white text-sm uppercase tracking-wide">${data.name}</h3>
+                            <span class="text-xs font-mono font-black bg-brand-blue text-white px-2 py-0.5 rounded">${code}</span>
+                        </div>
+                        <p class="text-xs text-slate-700 dark:text-slate-300 mt-2 truncate font-medium">${data.narrative}</p>
+                        <div class="mt-3 pt-3 border-t border-slate-300 dark:border-slate-700 flex items-center justify-between text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400">
+                            <span>Placements: <b class="text-slate-900 dark:text-white">${total}</b></span>
+                            <span>Cities: <b class="text-slate-900 dark:text-white">${data.rows.length}</b></span>
+                        </div>
+                    </div>`;
+            }).join('');
+            navigateTo('directory');
+        }
+
+        function closeEncyclopediaModal() {
+            document.getElementById('encyclopedia-modal-layer-node').classList.add('hidden');
+            document.getElementById('encyclopedia-modal-layer-node').classList.remove('flex');
+        }
+
+        function toggleThemeMode() {
+            document.documentElement.classList.toggle('dark');
+            if (operationalChartInstance) {
+                const isDark = document.documentElement.classList.contains('dark');
+                operationalChartInstance.options.scales.x.ticks.color = isDark ? '#E2E8F0' : '#1E293B';
+                operationalChartInstance.options.scales.y.ticks.color = isDark ? '#E2E8F0' : '#1E293B';
+                operationalChartInstance.update();
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            runLandingWelcomeSequencePipeline();
+            initTypewriterHeadlineQuote();
+            computeNationalFunFacts();
+            computeAndRenderStateRankings();
+            initializeGeographicSvgMap();
+            filterMapByTheme("ALL");
+        });
+    </script>
+</body>
+</html>
